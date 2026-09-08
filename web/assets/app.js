@@ -545,11 +545,12 @@ async function loadChart(symbol) {
     new ResizeObserver(() => State.chart.applyOptions({ width: el.clientWidth })).observe(el);
   }
   try {
-    const candles = await api(`/api/candles/${symbol}?timeframe=${State.timeframe}&bars=400`);
+    const payload = await api(`/api/candles/${symbol}?timeframe=${State.timeframe}&bars=400`);
+    const candles = payload.candles || [];
     State.candleSeries.setData(candles);
     State.chart.applyOptions({ width: el.clientWidth });
     State.chart.timeScale().fitContent();
-    renderChartMeta(candles);
+    renderChartMeta(candles, payload.source, payload.expected);
     drawLevels(symbol);
   } catch { /* the table remains authoritative */ }
 }
@@ -557,7 +558,7 @@ async function loadChart(symbol) {
 /* How old the newest bar is. The price feed is free and polled, never streamed,
  * so the chart is not live by nature -- saying so plainly beats letting a price
  * look current when it is actually forty minutes old. */
-function renderChartMeta(candles) {
+function renderChartMeta(candles, source, expected) {
   const box = $("chartMeta");
   if (!box) return;
   if (!candles.length) { box.textContent = ""; return; }
@@ -572,9 +573,18 @@ function renderChartMeta(candles) {
   const barMin = { "1m": 1, "5m": 5, "15m": 15, "1h": 60, "4h": 240, "1d": 1440 };
   const lagging = ageMin > (barMin[State.timeframe] || 60) * 2;
 
-  box.className = lagging ? "chart-meta lagging" : "chart-meta";
+  // The ticker matters when it is not the one the symbol is meant to track: a
+  // fallback contract prices at a different level, so say so on the chart
+  // rather than letting the gap read as a move.
+  const ticker = (source || "").split(":").pop();
+  const onFallback = ticker && expected && ticker !== expected;
+  let note = "";
+  if (onFallback) note = ` · fallback source ${ticker}`;
+  else if (ticker) note = ` · ${ticker}`;
+
+  box.className = lagging || onFallback ? "chart-meta lagging" : "chart-meta";
   box.innerHTML = `<span class="dot"></span><span>Last bar ${escapeHtml(stamp)} · ${ageMin} min old${
-    lagging ? " · delayed feed" : ""}</span>`;
+    lagging ? " · delayed feed" : ""}${escapeHtml(note)}</span>`;
 }
 
 function drawLevels(symbol) {

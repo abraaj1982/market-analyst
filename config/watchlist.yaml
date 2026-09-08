@@ -11,20 +11,32 @@
 instruments:
 
   # ---------------- Metals and FX (24/5) ----------------
+  #
+  # Metals quote SPOT, not futures. Futures (GC=F, SI=F) have deeper volume and
+  # a cleaner history, but they trade at a carry premium to spot -- roughly +0.9%
+  # on gold at a 4% rate three months from delivery, i.e. about 40 points. A
+  # symbol called XAUUSD that prints the futures price hands you an entry and a
+  # stop that are 40 points away from what your broker will actually fill, so
+  # spot leads and futures is only the fallback if spot goes dark.
+  #
+  # A fallback must be the *same* instrument from another venue. An ETF proxy
+  # (GLD, ~1/10 the price of an ounce) is a different series on a different
+  # scale: merged into this symbol's history it would forge a price collapse
+  # that never happened. Not a fallback -- removed.
   - symbol: XAUUSD
-    name: "Gold / US Dollar"
+    name: "Gold Spot / US Dollar"
     market: global_fx
     asset_class: metal
-    provider_symbol: "GC=F"          # COMEX gold futures: deepest liquidity, cleanest history
-    fallback_symbols: ["XAUUSD=X", "GLD"]
+    provider_symbol: "XAUUSD=X"      # spot gold — matches TradingView and retail brokers
+    fallback_symbols: ["GC=F"]       # COMEX futures: only if spot is unavailable
     price_decimals: 2
 
   - symbol: XAGUSD
-    name: "Silver / US Dollar"
+    name: "Silver Spot / US Dollar"
     market: global_fx
     asset_class: metal
-    provider_symbol: "SI=F"
-    fallback_symbols: ["XAGUSD=X"]
+    provider_symbol: "XAGUSD=X"
+    fallback_symbols: ["SI=F"]
     price_decimals: 3
 
   - symbol: EURUSD

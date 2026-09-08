@@ -72,7 +72,7 @@ def test_a_stale_minute_chart_is_refetched_rather_than_served_as_is():
 
     app = create_app(offline=True, schedule=False)
     with TestClient(app) as client:
-        candles = client.get("/api/candles/XAUUSD?timeframe=1m&bars=400").json()
+        candles = client.get("/api/candles/XAUUSD?timeframe=1m&bars=400").json()["candles"]
 
     assert len(candles) > 1, "a stale minute chart should have been refetched"
     newest = pd.Timestamp(candles[-1]["time"], unit="s", tz="UTC")
@@ -89,7 +89,7 @@ def test_a_fresh_chart_is_served_from_store_without_hitting_a_provider():
 
     app = create_app(offline=True, schedule=False)
     with TestClient(app) as client:
-        candles = client.get("/api/candles/XAUUSD?timeframe=1m&bars=400").json()
+        candles = client.get("/api/candles/XAUUSD?timeframe=1m&bars=400").json()["candles"]
 
     assert len(candles) == 1, "a fresh chart should not have triggered a fetch"
 

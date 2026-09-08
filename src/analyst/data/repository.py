@@ -47,6 +47,7 @@ class CandleRepository:
             try:
                 fetched = self._fetch(instrument, timeframe, bars)
                 if not fetched.empty:
+                    self._drop_if_source_changed(instrument.symbol, timeframe, self._last_source)
                     self.store(instrument.symbol, timeframe, fetched, self._last_source)
             except DataUnavailableError as exc:
                 log.warning("%s", exc)  # fall through to whatever is cached
@@ -120,6 +121,43 @@ class CandleRepository:
             )
         return int(result.rowcount or 0)
 
+    def source_of(self, symbol: str, timeframe: Timeframe) -> str | None:
+        """Which source the newest stored bar came from, or None if there is none."""
+        with session_scope() as session:
+            return session.execute(
+                select(Candle.source)
+                .where(Candle.symbol == symbol, Candle.timeframe == timeframe.value)
+                .order_by(Candle.ts.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+
+    def _drop_if_source_changed(self, symbol: str, timeframe: Timeframe, source: str) -> int:
+        """Clear the series when the ticker behind it changes.
+
+        Merging is right for the same instrument from the same source — that is
+        how a two-year provider window grows into a longer local history. It is
+        wrong across instruments. Spot gold and COMEX gold differ by the carry
+        premium, so a failover from one to the other would leave a single series
+        carrying a step of about forty points that no market ever traded, and
+        every engine reading it would score that step as a real move.
+
+        A shorter series that is one instrument beats a longer one that is two.
+        """
+        previous = self.source_of(symbol, timeframe)
+        if previous is None or previous == source:
+            return 0
+        with session_scope() as session:
+            result = session.execute(
+                delete(Candle).where(Candle.symbol == symbol, Candle.timeframe == timeframe.value)
+            )
+        dropped = int(result.rowcount or 0)
+        log.warning(
+            "%s @ %s: source changed %s -> %s; dropped %d bars rather than blending two "
+            "instruments into one series",
+            symbol, timeframe.value, previous, source, dropped,
+        )
+        return dropped
+
     def coverage(self, symbol: str, timeframe: Timeframe) -> tuple[int, pd.Timestamp | None]:
         """(row count, newest timestamp) — used by the CLI status command."""
         with session_scope() as session:
@@ -146,7 +184,11 @@ class CandleRepository:
                 errors.append(f"{provider.name}: {exc}")
                 continue
             if not frame.empty:
-                self._last_source = provider.name
+                # Record the exact ticker, not just the provider. A fallback is
+                # a different contract at a different price, and that has to be
+                # visible downstream rather than hidden behind "yahoo".
+                ticker = getattr(provider, "last_ticker", None)
+                self._last_source = f"{provider.name}:{ticker}" if ticker else provider.name
                 return frame
             errors.append(f"{provider.name}: empty")
 

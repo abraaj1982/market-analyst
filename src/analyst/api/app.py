@@ -281,16 +281,35 @@ def create_app(offline: bool = False, schedule: bool = True) -> FastAPI:
         symbol: str,
         timeframe: str = Query("4h"),
         bars: int = Query(400, le=2000),
-    ) -> list[dict]:
+    ) -> dict:
+        """Bars plus the ticker they came from.
+
+        The ticker is part of the answer, not metadata: a symbol may fall back to
+        a related contract (spot gold to COMEX gold), and that shifts the whole
+        price level by the carry premium. The chart says which one it is drawing
+        so a forty-point jump is never left looking like a market move.
+        """
         try:
             tf = Timeframe(timeframe)
         except ValueError:
             raise HTTPException(400, f"Unsupported timeframe: {timeframe}") from None
 
         frame = _read_frame(symbol, tf, bars)
+        service = state["service"]
+        source = service.repository.source_of(symbol.upper(), tf)
+        if tf is Timeframe.H4 and source is None:
+            source = service.repository.source_of(symbol.upper(), Timeframe.H1)
+        instrument = next(
+            (i for i in active_instruments() if i.symbol == symbol.upper()), None
+        )
+        payload = {
+            "source": source,
+            "expected": instrument.provider_symbol if instrument else None,
+            "candles": [],
+        }
         if frame.empty:
-            return []
-        return [
+            return payload
+        payload["candles"] = [
             {
                 "time": int(ts.timestamp()),
                 "open": float(r.open), "high": float(r.high),
@@ -299,6 +318,7 @@ def create_app(offline: bool = False, schedule: bool = True) -> FastAPI:
             }
             for ts, r in frame.iterrows()
         ]
+        return payload
 
     @app.get("/api/indicators/{symbol}")
     def indicators(

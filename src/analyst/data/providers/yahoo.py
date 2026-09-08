@@ -50,6 +50,11 @@ class YahooProvider(PriceProvider):
 
     def __init__(self, fallbacks: dict[str, list[str]] | None = None) -> None:
         self._fallbacks = fallbacks or {}
+        #: Ticker that actually answered the most recent fetch. A fallback is a
+        #: different contract at a different price — spot gold and COMEX gold
+        #: differ by the carry premium — so which one answered has to travel
+        #: with the bars instead of being lost behind the provider's name.
+        self.last_ticker: str | None = None
 
     def fetch(self, instrument: Instrument, timeframe: Timeframe, bars: int) -> pd.DataFrame:
         if timeframe not in _INTERVAL:
@@ -69,6 +74,7 @@ class YahooProvider(PriceProvider):
                         "%s: used fallback ticker %s instead of %s",
                         instrument.symbol, ticker, instrument.provider_symbol,
                     )
+                self.last_ticker = ticker
                 return frame
             errors.append(f"{ticker}: empty")
 
