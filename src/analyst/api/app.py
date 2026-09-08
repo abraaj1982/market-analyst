@@ -9,11 +9,14 @@ via `POST /api/run`.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hmac
 import logging
 import os
+from datetime import datetime, timedelta
 from typing import Any
 
+import pandas as pd
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -23,12 +26,38 @@ from starlette.requests import Request
 from analyst.core.clock import now_utc, to_utc
 from analyst.core.config import WEB_DIR, active_instruments, load_settings
 from analyst.core.enums import Timeframe
+from analyst.core.errors import DataUnavailableError
+from analyst.data.resample import resample
 from analyst.storage.analyses import history_for, latest_analyses
 from analyst.storage.db import init_db
 from analyst.tracking import stats as stats_module
 from analyst.version import code_version
 
 log = logging.getLogger(__name__)
+
+#: Floor on how often one chart may re-hit a price provider. The dashboard polls
+#: every 60s, so this caps it at one provider call per poll per open chart. It
+#: exists for the closed-market case: outside trading hours the newest bar never
+#: gets any younger, so "stale" stays true forever and the staleness rule alone
+#: would fetch on every single poll.
+_LIVE_FETCH_COOLDOWN = timedelta(seconds=55)
+
+#: (symbol, timeframe) -> when a provider was last asked for it.
+_last_live_fetch: dict[tuple[str, Timeframe], datetime] = {}
+
+
+def _is_stale(frame: pd.DataFrame, tf: Timeframe) -> bool:
+    """True when the newest stored bar is older than one bar of its own timeframe.
+
+    This is the difference between "the market has not printed a new bar yet"
+    and "nothing has asked the provider since this symbol was first opened".
+    The second case is what used to freeze the 1m and 5m charts: they are not on
+    the scheduler's watchlist, so once a first fetch had stored *something*, the
+    old `if frame.empty` guard never fired again and the chart stopped moving.
+    """
+    if frame.empty:
+        return True
+    return now_utc() - frame.index[-1].to_pydatetime() > timedelta(minutes=tf.minutes)
 
 
 class _BasicAuthMiddleware(BaseHTTPMiddleware):
@@ -203,34 +232,49 @@ def create_app(offline: bool = False, schedule: bool = True) -> FastAPI:
             for r in reversed(history_for(symbol.upper(), limit))
         ]
 
-    def _read_frame(symbol: str, tf: Timeframe, bars: int):
+    def _refreshed(symbol: str, tf: Timeframe, bars: int) -> pd.DataFrame:
+        """Stored bars, re-fetched from the provider once they have gone stale.
+
+        The scheduler only keeps the active profile's own timeframes current, so
+        without this every other timeframe on the chart would show whatever was
+        stored the first time somebody opened it. Refreshing on staleness is
+        self-rate-limiting: a 1m chart can ask once a minute, a 1d chart once a
+        day, and the cooldown covers the closed-market case on top of that.
+        """
+        service = state["service"]
+        frame = service.repository.read(symbol, tf, bars)
+        if not _is_stale(frame, tf):
+            return frame
+
+        last = _last_live_fetch.get((symbol, tf))
+        if last is not None and now_utc() - last < _LIVE_FETCH_COOLDOWN:
+            return frame
+
+        instrument = next((i for i in active_instruments() if i.symbol == symbol), None)
+        if instrument is None:
+            return frame
+
+        _last_live_fetch[(symbol, tf)] = now_utc()
+        with contextlib.suppress(DataUnavailableError):
+            return service.repository.load(instrument, tf, bars, refresh=True)
+        return frame
+
+    def _read_frame(symbol: str, tf: Timeframe, bars: int) -> pd.DataFrame:
         service = state.get("service")
         if service is None:
             raise HTTPException(503, "Service is not initialised yet")
 
-        frame = service.repository.read(symbol.upper(), tf, bars)
-        if frame.empty and tf is Timeframe.H4:
-            # 4H is derived, so it is not stored; rebuild it from stored 1H bars
-            from analyst.data.resample import resample
+        symbol = symbol.upper()
+        if tf is not Timeframe.H4:
+            return _refreshed(symbol, tf, bars)
 
-            base = service.repository.read(symbol.upper(), Timeframe.H1, bars * 4)
-            if not base.empty:
-                frame = resample(base, tf).tail(bars)
-        if frame.empty and tf in (Timeframe.M1, Timeframe.M5, Timeframe.M15):
-            # Chart-only timeframes: the "swing" profile never asks the
-            # scheduler to store these, so fetch live on demand instead of
-            # showing an empty chart. Never touches the analysis pipeline.
-            import contextlib
-
-            from analyst.core.errors import DataUnavailableError
-
-            instrument = next(
-                (i for i in active_instruments() if i.symbol == symbol.upper()), None
-            )
-            if instrument is not None:
-                with contextlib.suppress(DataUnavailableError):
-                    frame = service.repository.load(instrument, tf, bars, refresh=True)
-        return frame
+        # No provider serves a 4H interval — it is resampled from 1H, so
+        # refreshing the 1H series is what keeps a 4H chart current.
+        frame = service.repository.read(symbol, tf, bars)
+        if not _is_stale(frame, tf):
+            return frame
+        base = _refreshed(symbol, Timeframe.H1, bars * 4)
+        return resample(base, tf).tail(bars) if not base.empty else frame
 
     @app.get("/api/candles/{symbol}")
     def candles(

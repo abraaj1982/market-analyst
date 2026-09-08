@@ -549,8 +549,32 @@ async function loadChart(symbol) {
     State.candleSeries.setData(candles);
     State.chart.applyOptions({ width: el.clientWidth });
     State.chart.timeScale().fitContent();
+    renderChartMeta(candles);
     drawLevels(symbol);
   } catch { /* the table remains authoritative */ }
+}
+
+/* How old the newest bar is. The price feed is free and polled, never streamed,
+ * so the chart is not live by nature -- saying so plainly beats letting a price
+ * look current when it is actually forty minutes old. */
+function renderChartMeta(candles) {
+  const box = $("chartMeta");
+  if (!box) return;
+  if (!candles.length) { box.textContent = ""; return; }
+
+  const last = new Date(candles[candles.length - 1].time * 1000);
+  const ageMin = Math.max(0, Math.round((Date.now() - last.getTime()) / 60000));
+  const stamp = new Intl.DateTimeFormat("en-GB", {
+    timeZone: State.tz, hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(last);
+
+  // One bar of slack: a 1h chart is not late until its hour has closed.
+  const barMin = { "1m": 1, "5m": 5, "15m": 15, "1h": 60, "4h": 240, "1d": 1440 };
+  const lagging = ageMin > (barMin[State.timeframe] || 60) * 2;
+
+  box.className = lagging ? "chart-meta lagging" : "chart-meta";
+  box.innerHTML = `<span class="dot"></span><span>Last bar ${escapeHtml(stamp)} · ${ageMin} min old${
+    lagging ? " · delayed feed" : ""}</span>`;
 }
 
 function drawLevels(symbol) {

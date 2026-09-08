@@ -130,6 +130,13 @@ tbody tr:last-child { border-bottom: 0; }
 .chart { height: 380px; width: 100%; }
 .chart-lg { height: 460px; }
 .chart-sub { height: 120px; border-top: 1px solid var(--border); }
+.chart-meta {
+  display: flex; justify-content: flex-end; gap: 8px; align-items: center;
+  padding: 6px 14px 0; font-size: 11.5px; color: var(--text-dim);
+}
+.chart-meta .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bull); }
+.chart-meta.lagging { color: var(--warn); }
+.chart-meta.lagging .dot { background: var(--warn); }
 .chart-controls { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .tf-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 .tf-btn {
