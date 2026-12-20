@@ -40,6 +40,15 @@ python -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/analyst serve                 # dashboard + scheduler
 ```
 
+### From Claude Code
+
+Open Claude Code in this folder and type `/analyze XAUUSD` (or just ask it to
+analyse gold). The project skill in `.claude/skills/analyze/` runs
+`analyst report` on 15m, 1h, 4h and 1d and explains the result in plain
+language, in your language. Claude only reads out and interprets: every price,
+level and percentage in its answer is copied from the engines' output, and a
+failed gate always means "do not enter now".
+
 ---
 
 ## The nine engines

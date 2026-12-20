@@ -17,6 +17,8 @@ analyst analyze --offline          # synthetic data, no internet
 analyst analyze --full             # include the full report for each symbol
 
 analyst report XAUUSD              # detailed report for one symbol
+analyst report XAUUSD -t 15m       # anchored on 15m, confirmed by 1h and 4h
+analyst report XAUUSD -t 4h        # anchored on 4h, confirmed by 1d and 1wk
 analyst report XAUUSD --save-to r.txt
 
 analyst digest                     # daily roundup

@@ -21,7 +21,7 @@ from analyst.core.config import (
     load_settings,
     reset_caches,
 )
-from analyst.core.enums import Direction, Grade
+from analyst.core.enums import Direction, Grade, Timeframe
 from analyst.data.context import DERIVED_FROM as DERIVED_TIMEFRAMES
 from analyst.logging_setup import configure as configure_logging
 from analyst.storage.db import init_db
@@ -72,16 +72,33 @@ def analyze(
 @app.command()
 def report(
     symbol: str = typer.Argument(..., help="A single symbol"),
+    timeframe: str = typer.Option(
+        None, "--timeframe", "-t",
+        help="Anchor on one timeframe (1m 5m 15m 1h 4h 1d), confirmed by the two above "
+             "it — the same plan the dashboard's chart buttons give. Default: the active profile.",
+    ),
     offline: bool = typer.Option(False, "--offline"),
     save_to: Path = typer.Option(None, "--save-to", help="Write the report to a file"),
 ) -> None:
     """Print the full report for one symbol."""
     configure_logging("WARNING")
-    from analyst.runner import build_service
+    from analyst.runner import build_service, timeframe_profile
+
+    # Validate before building the service: a typo should not cost a network round.
+    anchor = _parse_timeframe(timeframe) if timeframe else None
+    stack = timeframe_profile(anchor).timeframes if anchor else None
 
     service = build_service(offline=offline)
     instrument = _find_instrument(symbol)
-    result = service.analyse_one(instrument)
+    if anchor is None:
+        stack = service.settings.active_profile.timeframes
+        result = service.analyse_one(instrument)
+    else:
+        result = service.analyse_at_timeframe(instrument, anchor)
+    console.print(
+        f"[dim]Timeframes: {stack[0].value} (entry) · confirmed by "
+        f"{' · '.join(tf.value for tf in stack[1:])}[/dim]"
+    )
     console.print(Panel(result.report, border_style="cyan", expand=False))
     if save_to:
         save_to.write_text(result.report, encoding="utf-8")
@@ -505,6 +522,19 @@ def version() -> None:
 
 
 # --------------------------------------------------------------------------- #
+
+
+def _parse_timeframe(value: str) -> Timeframe:
+    """A chart timeframe that has a confirmation stack, or a clean exit."""
+    from analyst.runner import timeframe_profile
+
+    try:
+        tf = Timeframe(value.lower())
+        timeframe_profile(tf)  # raises for a timeframe with no stack (1wk)
+    except ValueError:
+        console.print(f"[red]{value} is not an analysable timeframe — use 1m, 5m, 15m, 1h, 4h or 1d[/red]")
+        raise typer.Exit(2) from None
+    return tf
 
 
 def _find_instrument(symbol: str):

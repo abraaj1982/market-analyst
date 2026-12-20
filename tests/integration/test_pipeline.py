@@ -170,6 +170,29 @@ def test_cli_offline_analyze_runs():
     assert result.exit_code == 0, result.output
 
 
+def test_cli_report_anchors_on_the_requested_timeframe():
+    from typer.testing import CliRunner
+
+    from analyst.cli import app
+
+    result = CliRunner().invoke(app, ["report", "XAUUSD", "--offline", "-t", "4h"])
+    assert result.exit_code == 0, result.output
+    assert "4h (entry)" in result.output and "1d" in result.output and "1wk" in result.output
+
+
+def test_cli_report_rejects_a_timeframe_with_no_confirmation_stack():
+    """1wk has nothing above it to confirm it; 2h does not exist. Both must fail
+    loudly rather than fall back to some other timeframe's plan."""
+    from typer.testing import CliRunner
+
+    from analyst.cli import app
+
+    for bad in ("1wk", "2h"):
+        result = CliRunner().invoke(app, ["report", "XAUUSD", "--offline", "-t", bad])
+        assert result.exit_code == 2, f"{bad}: {result.output}"
+        assert "not an analysable timeframe" in result.output
+
+
 # --------------------------------------------------- manual company register
 
 
