@@ -24,6 +24,8 @@ outcomes it recorded in advance. Which means:
 ## Running it in two minutes
 
 **Windows:** double-click **`run-demo.bat`** — no internet, no keys required.
+The demo keeps its synthetic data in `data/analyst-demo.db`, apart from the live
+database, so trying it first never leaks into live analysis or statistics.
 For the real thing: **`run.bat`**, then open <http://127.0.0.1:8000>.
 
 **macOS / Linux:**
@@ -195,7 +197,7 @@ src/analyst/
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest       # 122 tests, all offline and deterministic
+.venv/bin/python -m pytest       # all offline and deterministic
 ```
 
 Covering indicator correctness, **absence of lookahead**, structure detection,

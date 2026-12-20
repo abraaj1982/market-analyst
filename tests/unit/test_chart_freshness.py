@@ -15,6 +15,7 @@ from analyst.core.clock import now_utc
 from analyst.core.enums import Timeframe
 from analyst.data.providers.synthetic import SyntheticProvider
 from analyst.data.repository import CandleRepository
+from analyst.storage.db import init_db, use_demo_database
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +35,9 @@ def _one_bar(ts: pd.Timestamp) -> pd.DataFrame:
 
 
 def _seed(symbol: str, tf: Timeframe, ts: pd.Timestamp) -> None:
+    # The app under test runs offline, and offline reads the demo database.
+    use_demo_database(True)
+    init_db()
     CandleRepository([SyntheticProvider()]).store(symbol, tf, _one_bar(ts), "test")
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
@@ -157,14 +157,36 @@ class Settings(BaseModel):
     def active_profile(self) -> ProfileSettings:
         return self.profiles[self.profile]
 
-    def resolved_db_url(self) -> str:
-        """Turn a relative sqlite path into an absolute one rooted at the project."""
+    def resolved_db_url(self, demo: bool = False) -> str:
+        """Turn a relative sqlite path into an absolute one rooted at the project.
+
+        `demo=True` names the separate database the offline demo writes to. The
+        demo must never share a file with live mode: the live read path falls
+        back to stored bars whenever a provider fails, so a shared file turns a
+        Yahoo outage into a "live" gold analysis computed on synthetic prices,
+        and the demo's signals into rows of the forward-test ledger.
+        """
         url = os.getenv("ANALYST_DATABASE_URL", self.storage.database_url)
+        if demo:
+            url = _demo_db_url(url)
         prefix = "sqlite:///"
         if url.startswith(prefix) and not url.startswith(prefix + "/"):
             rel = url[len(prefix):]
             return f"{prefix}{(PROJECT_ROOT / rel).as_posix()}"
         return url
+
+
+def _demo_db_url(url: str) -> str:
+    """The demo's sibling of `url`: `data/analyst.db` -> `data/analyst-demo.db`."""
+    prefix = "sqlite:///"
+    if url.startswith(prefix) and not url.endswith(":memory:"):
+        path = PurePosixPath(url[len(prefix):])
+        return prefix + str(path.with_name(f"{path.stem}-demo{path.suffix}"))
+    if url.startswith("sqlite"):
+        return url  # in-memory is already private to the process
+    # A server database (PostgreSQL) is the live store; synthetic prices do not
+    # belong there either, so the demo falls back to a local file.
+    return f"{prefix}data/analyst-demo.db"
 
 
 class GateSpec(BaseModel):

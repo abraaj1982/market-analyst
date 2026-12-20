@@ -63,6 +63,18 @@ Everything lives in one file: `data/analyst.db`. Stop the system and copy it.
 It holds every accumulated candle, every analysis and every tracked outcome —
 over time it becomes the most valuable part of the project.
 
+Demo runs (`--offline`, `run-demo.bat`) write to a separate file,
+`data/analyst-demo.db`. It holds synthetic prices only and is safe to delete at
+any time. The two are kept apart on purpose: live mode falls back to stored bars
+when a provider fails, and a shared file would let it analyse synthetic prices
+as if they were the market.
+
+> **Installs from before the split.** Live mode removes synthetic candles from
+> `data/analyst.db` on every start, but analyses and signals carry no source
+> marker, so demo signals recorded earlier stay in the ledger. If you ran the
+> demo before upgrading and want `analyst stats` to count live signals only,
+> start the ledger again from a fresh `data/analyst.db`.
+
 ## Performance notes
 
 A full analysis of one symbol takes roughly 80 ms, so a nine-symbol cycle is

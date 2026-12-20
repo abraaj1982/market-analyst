@@ -18,6 +18,8 @@ log = logging.getLogger(__name__)
 
 _engine: Engine | None = None
 _Session: sessionmaker[Session] | None = None
+#: Whether the engine points at the demo database rather than the live one.
+_demo: bool = False
 
 
 def _configure_sqlite(engine: Engine) -> None:
@@ -38,7 +40,7 @@ def get_engine() -> Engine:
     if _engine is not None:
         return _engine
 
-    url = load_settings().resolved_db_url()
+    url = load_settings().resolved_db_url(demo=_demo)
     if url.startswith("sqlite:///"):
         Path(url[len("sqlite:///"):]).parent.mkdir(parents=True, exist_ok=True)
 
@@ -74,11 +76,26 @@ def _migrate_legacy_columns(engine: Engine) -> None:
                 log.info("Migrated %s.%s -> %s", table, old, new)
 
 
+def use_demo_database(enabled: bool) -> None:
+    """Point every later session at the demo database, or back at the live one.
+
+    Called by whatever builds the service, before `init_db()`, so offline
+    commands and the offline dashboard keep candles, analyses and signals in a
+    file of their own. See `Settings.resolved_db_url` for why sharing one is a
+    correctness bug rather than a tidiness one.
+    """
+    global _demo
+    if enabled == _demo:
+        return
+    _dispose()
+    _demo = enabled
+
+
 def init_db() -> None:
     engine = get_engine()
     _migrate_legacy_columns(engine)
     Base.metadata.create_all(engine)
-    log.info("Database ready: %s", load_settings().resolved_db_url())
+    log.info("Database ready: %s", load_settings().resolved_db_url(demo=_demo))
 
 
 @contextmanager
@@ -98,7 +115,17 @@ def session_scope() -> Iterator[Session]:
 
 
 def reset_engine() -> None:
-    """Test hook — drops cached engine so a new DATABASE_URL takes effect."""
+    """Test hook — drops cached engine so a new DATABASE_URL takes effect.
+
+    Also returns to the live database, so one test's demo selection never
+    leaks into the next.
+    """
+    global _demo
+    _dispose()
+    _demo = False
+
+
+def _dispose() -> None:
     global _engine, _Session
     if _engine is not None:
         _engine.dispose()

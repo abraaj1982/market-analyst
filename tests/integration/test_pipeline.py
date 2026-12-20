@@ -134,7 +134,12 @@ def test_api_endpoints(pipeline, gold):
     from fastapi.testclient import TestClient
 
     from analyst.api.app import create_app
+    from analyst.storage.db import init_db, use_demo_database
 
+    # The app under test runs offline, so the analysis it lists has to be in
+    # the demo database -- offline mode deliberately cannot see the live one.
+    use_demo_database(True)
+    init_db()
     save_analysis(pipeline.analyse(gold, as_of=ANCHOR.to_pydatetime()))
     app = create_app(offline=True, schedule=False)
     with TestClient(app) as client:

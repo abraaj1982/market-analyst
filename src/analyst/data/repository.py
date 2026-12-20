@@ -121,6 +121,21 @@ class CandleRepository:
             )
         return int(result.rowcount or 0)
 
+    def purge_source(self, source: str) -> int:
+        """Delete every stored bar that came from `source`, across all series.
+
+        Live mode uses this to clear synthetic bars left behind by a demo run
+        made before the demo had a database of its own. `_drop_if_source_changed`
+        only clears them once a live fetch succeeds; until then a failing
+        provider would fall through to them as if they were cached market data.
+        """
+        with session_scope() as session:
+            result = session.execute(delete(Candle).where(Candle.source == source))
+        purged = int(result.rowcount or 0)
+        if purged:
+            log.warning("Removed %d %s bars from the live candle store", purged, source)
+        return purged
+
     def source_of(self, symbol: str, timeframe: Timeframe) -> str | None:
         """Which source the newest stored bar came from, or None if there is none."""
         with session_scope() as session:

@@ -33,7 +33,7 @@ from analyst.data.repository import CandleRepository
 from analyst.pipeline import Pipeline
 from analyst.reporting.telegram_fmt import format_alert, format_digest
 from analyst.storage.analyses import save_analysis
-from analyst.storage.db import init_db
+from analyst.storage.db import init_db, use_demo_database
 from analyst.tracking.outcomes import OutcomeTracker
 
 log = logging.getLogger(__name__)
@@ -80,6 +80,7 @@ def build_service(offline: bool = False, settings: Settings | None = None) -> An
     internet, and no waiting.
     """
     settings = settings or load_settings()
+    use_demo_database(offline)
     init_db()
 
     if offline:
@@ -96,6 +97,8 @@ def build_service(offline: bool = False, settings: Settings | None = None) -> An
         cot_loader = cot_provider.fetch
 
     repository = CandleRepository(price_providers)
+    if not offline:
+        repository.purge_source(SyntheticProvider.name)
     context_builder = ContextBuilder(
         repository=repository,
         settings=settings,

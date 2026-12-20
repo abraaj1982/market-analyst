@@ -29,7 +29,7 @@ from analyst.core.enums import Timeframe
 from analyst.core.errors import DataUnavailableError
 from analyst.data.resample import resample
 from analyst.storage.analyses import history_for, latest_analyses
-from analyst.storage.db import init_db
+from analyst.storage.db import init_db, use_demo_database
 from analyst.tracking import stats as stats_module
 from analyst.version import code_version
 
@@ -90,6 +90,7 @@ class _BasicAuthMiddleware(BaseHTTPMiddleware):
 
 def create_app(offline: bool = False, schedule: bool = True) -> FastAPI:
     settings = load_settings()
+    use_demo_database(offline)
     init_db()
 
     app = FastAPI(title="Market Analyst", version=code_version(), docs_url="/api/docs")
